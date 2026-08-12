@@ -1,6 +1,13 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { LoginPayload, RegisterPayload } from "@/services/api";
-import { apiLogin, apiLogout, apiMe, apiRegister } from "@/services/api";
+import {
+	apiLogin,
+	apiLogout,
+	apiMe,
+	apiRefresh,
+	apiRegister,
+} from "@/services/api";
+import { setAccessToken } from "@/services/tokenStore";
 import type { User } from "@/types";
 
 // ── Context type ─────────────────────────────────────────────────────────────
@@ -25,32 +32,31 @@ type AuthProviderProps = {
 
 export function AuthProvider({ children }: AuthProviderProps) {
 	const [user, setUser] = useState<User | null>(null);
-	// true while we check if the stored token is still valid on mount
+	// true tant qu'on ne sait pas si une session existe (premier rendu)
 	const [isLoading, setIsLoading] = useState(true);
 
-	// On mount : if a token exists in localStorage, verify it with GET /api/auth/me
-	// This re-hydrates the user without asking them to log in again
+	// Au montage : restauration de session via le cookie HttpOnly.
+	// AVANT : on lisait le token dans localStorage. MAINTENANT : le cookie est
+	// illisible côté JavaScript (c'est voulu) — la seule façon de savoir si une
+	// session existe est de demander au serveur : POST /refresh échange le
+	// cookie contre un access token neuf, puis GET /me hydrate l'utilisateur.
 	useEffect(() => {
-		const token = localStorage.getItem("token");
-
-		if (!token) {
-			setIsLoading(false);
-			return;
-		}
-
-		apiMe()
-			.then(({ user }) => setUser(user))
+		apiRefresh()
+			.then((token) => {
+				if (!token) return null; // pas de session : visiteur non connecté
+				return apiMe().then(({ user }) => setUser(user));
+			})
 			.catch(() => {
-				// Token expired or invalid — silent cleanup
-				localStorage.removeItem("token");
+				// Session invalide ou API injoignable — on reste déconnecté
+				setAccessToken(null);
 			})
 			.finally(() => setIsLoading(false));
 	}, []);
 
-	// Listen for 401 responses — silently log out if the token expires mid-session
+	// Écoute les 401 définitifs (refresh échoué) : déconnexion silencieuse
 	useEffect(() => {
 		function handleUnauthorized() {
-			localStorage.removeItem("token");
+			setAccessToken(null);
 			setUser(null);
 		}
 		window.addEventListener("auth:unauthorized", handleUnauthorized);
@@ -58,26 +64,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
 			window.removeEventListener("auth:unauthorized", handleUnauthorized);
 	}, []);
 
-	// Calls POST /api/auth/login, stores the token, sets the user
+	// Connexion : l'access token part EN MÉMOIRE (jamais localStorage), le
+	// refresh token arrive tout seul en cookie HttpOnly posé par l'API
 	async function login(payload: LoginPayload) {
 		const { user, token } = await apiLogin(payload);
-		localStorage.setItem("token", token);
+		setAccessToken(token);
 		setUser(user);
 	}
 
-	// Calls POST /api/auth/logout, clears the token, resets the user
+	// Déconnexion : l'API révoque la session EN BASE (le cookie volé éventuel
+	// devient inutilisable), puis on jette le token mémoire
 	async function logout() {
 		await apiLogout().catch(() => {
-			// Log out client-side even if the request fails
+			// Même si la requête échoue, on se déconnecte localement
 		});
-		localStorage.removeItem("token");
+		setAccessToken(null);
 		setUser(null);
 	}
 
-	// Calls POST /api/auth/register — no auto-login after register
+	// Inscription : connexion automatique, même mécanique que login
 	async function register(payload: RegisterPayload) {
 		const { user, token } = await apiRegister(payload);
-		localStorage.setItem("token", token);
+		setAccessToken(token);
 		setUser(user);
 	}
 
