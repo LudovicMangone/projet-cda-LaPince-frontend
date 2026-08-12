@@ -22,6 +22,7 @@ import type {
 	UpdateProjectResponse,
 } from "@/types/project";
 import type { Reimbursement } from "@/types/reimbursement";
+import { getAccessToken, setAccessToken } from "./tokenStore";
 
 const BASE_URL = import.meta.env.VITE_API_URL;
 
@@ -42,9 +43,10 @@ export type LoginPayload = {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-// Returns the JWT stored in localStorage (or null if not logged in)
+// L'access token est lu depuis le store EN MÉMOIRE (voir tokenStore.ts),
+// plus jamais depuis localStorage — un script injecté ne peut plus le voler.
 function getToken(): string | null {
-	return localStorage.getItem("token");
+	return getAccessToken();
 }
 
 // Builds fetch headers, with Authorization if needed
@@ -57,6 +59,69 @@ function buildHeaders(withAuth = false): HeadersInit {
 		if (token) headers.Authorization = `Bearer ${token}`;
 	}
 	return headers;
+}
+
+// ── Session refresh ──────────────────────────────────────────────────────────
+
+// Une seule promesse partagée pour tous les appels concurrents ("single-flight").
+// Sans elle : deux requêtes qui expirent en même temps déclencheraient DEUX
+// appels /refresh, et la rotation ferait échouer le second (chaque refresh
+// token n'est valable qu'une seule fois).
+let refreshPromise: Promise<string | null> | null = null;
+
+// Échange le cookie de session (HttpOnly, joint par credentials: "include")
+// contre un nouvel access token. Retourne null s'il n'y a pas de session
+// valide — ce n'est pas une erreur, juste "non connecté".
+export async function apiRefresh(): Promise<string | null> {
+	if (!refreshPromise) {
+		refreshPromise = (async () => {
+			try {
+				// fetch nu, PAS authFetch : cette route s'authentifie par le cookie,
+				// et passer par authFetch créerait un cycle refresh -> 401 -> refresh
+				const res = await fetch(`${BASE_URL}/api/auth/refresh`, {
+					method: "POST",
+					credentials: "include",
+				});
+				if (!res.ok) {
+					setAccessToken(null);
+					return null;
+				}
+				const data = (await res.json()) as { token: string };
+				setAccessToken(data.token);
+				return data.token;
+			} catch {
+				return null;
+			} finally {
+				// Libère le slot pour le PROCHAIN cycle d'expiration (dans ~15 min)
+				refreshPromise = null;
+			}
+		})();
+	}
+	return refreshPromise;
+}
+
+// Wrapper des appels authentifiés : si la réponse est 401 (access token expiré
+// — il ne vit que 15 minutes), on tente UN refresh puis on rejoue la requête
+// UNE seule fois. L'utilisateur ne voit rien : pas de déconnexion, pas d'écran
+// de login, la requête aboutit simplement quelques millisecondes plus tard.
+export async function authFetch(
+	input: string,
+	init: RequestInit = {},
+): Promise<Response> {
+	const res = await fetch(input, { ...init, headers: buildHeaders(true) });
+	if (res.status !== 401) {
+		return res;
+	}
+
+	const newToken = await apiRefresh();
+	if (!newToken) {
+		// Pas de session à rafraîchir : on laisse le 401 original suivre son
+		// cours (handleResponse déclenchera la déconnexion propre)
+		return res;
+	}
+
+	// buildHeaders relit le store : il contient maintenant le token frais
+	return fetch(input, { ...init, headers: buildHeaders(true) });
 }
 
 async function handleResponse<T>(
@@ -136,6 +201,9 @@ export async function apiRegister(
 	const res = await fetch(`${BASE_URL}/api/auth/register`, {
 		method: "POST",
 		headers: buildHeaders(),
+		// credentials: "include" — sans lui, le navigateur IGNORERAIT le
+		// Set-Cookie de session renvoyé par l'API (domaine différent du front)
+		credentials: "include",
 		body: JSON.stringify(payload),
 	});
 	return handleResponse(res);
@@ -145,23 +213,26 @@ export async function apiLogin(payload: LoginPayload): Promise<LoginResponse> {
 	const res = await fetch(`${BASE_URL}/api/auth/login`, {
 		method: "POST",
 		headers: buildHeaders(),
+		credentials: "include", // accepte le cookie de session posé par l'API
 		body: JSON.stringify(payload),
 	});
 	return handleResponse(res, true);
 }
 
 export async function apiLogout(): Promise<void> {
+	// credentials: "include" est ESSENTIEL ici : c'est le cookie qui identifie
+	// la session à révoquer en base. Pas de header Authorization nécessaire —
+	// la route ne le lit pas (et l'access token est peut-être déjà expiré).
 	const res = await fetch(`${BASE_URL}/api/auth/logout`, {
+		credentials: "include",
 		method: "POST",
-		headers: buildHeaders(true),
 	});
 	return handleResponse(res);
 }
 
 export async function apiMe(): Promise<UserResponse> {
-	const res = await fetch(`${BASE_URL}/api/auth/me`, {
+	const res = await authFetch(`${BASE_URL}/api/auth/me`, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	return handleResponse(res);
 }
@@ -175,9 +246,8 @@ export async function apiGetProjects(
 		? `${BASE_URL}/api/projects?cursor=${cursor}`
 		: `${BASE_URL}/api/projects`;
 
-	const res = await fetch(url, {
+	const res = await authFetch(url, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	return handleResponse(res);
 }
@@ -185,9 +255,8 @@ export async function apiGetProjects(
 export async function apiCreateProject(
 	payload: CreateProjectPayload,
 ): Promise<{ project: IDashboardProject }> {
-	const res = await fetch(`${BASE_URL}/api/projects`, {
+	const res = await authFetch(`${BASE_URL}/api/projects`, {
 		method: "POST",
-		headers: buildHeaders(true),
 		body: JSON.stringify(payload),
 	});
 	return handleResponse(res);
@@ -197,9 +266,8 @@ export async function apiUpdateProject(
 	projectId: number,
 	payload: UpdateProjectPayload,
 ): Promise<UpdateProjectResponse> {
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}`, {
+	const res = await authFetch(`${BASE_URL}/api/projects/${projectId}`, {
 		method: "PATCH",
-		headers: buildHeaders(true),
 		body: JSON.stringify(payload),
 	});
 	return handleResponse<UpdateProjectResponse>(res);
@@ -209,11 +277,10 @@ export async function apiUpdateParticipantsProject(
 	projectId: number,
 	payload: IParticipant[],
 ): Promise<UpdateProjectParticipantsResponse> {
-	const res = await fetch(
+	const res = await authFetch(
 		`${BASE_URL}/api/projects/${projectId}/participants`,
 		{
 			method: "PATCH",
-			headers: buildHeaders(true),
 			body: JSON.stringify(payload),
 		},
 	);
@@ -221,9 +288,8 @@ export async function apiUpdateParticipantsProject(
 }
 
 export async function apiDeleteProject(projectId: number): Promise<number> {
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}`, {
+	const res = await authFetch(`${BASE_URL}/api/projects/${projectId}`, {
 		method: "DELETE",
-		headers: buildHeaders(true),
 	});
 	return handleDeleteResponse(res);
 }
@@ -231,9 +297,8 @@ export async function apiDeleteProject(projectId: number): Promise<number> {
 // ── Budget endpoints ─────────────────────────────────────────────────────────
 
 export async function apiGetBudgets(projectId: number): Promise<BudgetSummary> {
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}/budgets`, {
+	const res = await authFetch(`${BASE_URL}/api/projects/${projectId}/budgets`, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	return handleResponse<BudgetSummary>(res);
 }
@@ -243,9 +308,8 @@ export async function apiGetBudgets(projectId: number): Promise<BudgetSummary> {
 export async function apiGetBalance(
 	projectId: number,
 ): Promise<Reimbursement[]> {
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}/balance`, {
+	const res = await authFetch(`${BASE_URL}/api/projects/${projectId}/balance`, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	return handleResponse<Reimbursement[]>(res);
 }
@@ -253,6 +317,7 @@ export async function apiGetBalance(
 // ── Category endpoints ───────────────────────────────────────────────────────────
 
 export async function apiGetCategories(): Promise<ICategories[]> {
+	// Route publique : fetch simple, pas besoin du wrapper authentifié
 	const res = await fetch(`${BASE_URL}/api/categories`, {
 		method: "GET",
 		headers: buildHeaders(false),
@@ -266,10 +331,12 @@ export async function apiGetCategories(): Promise<ICategories[]> {
 export async function apiGetOperations(
 	projectId: number,
 ): Promise<IOperation[]> {
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}/operations`, {
-		method: "GET",
-		headers: buildHeaders(true),
-	});
+	const res = await authFetch(
+		`${BASE_URL}/api/projects/${projectId}/operations`,
+		{
+			method: "GET",
+		},
+	);
 	const data = await handleResponse<IOperationsResponse>(res);
 	return data.operations;
 }
@@ -278,11 +345,10 @@ export async function apiDeleteOperation(
 	operationId: number,
 	projectId: number,
 ): Promise<void> {
-	const res = await fetch(
+	const res = await authFetch(
 		`${BASE_URL}/api/projects/${projectId}/operations/${operationId}`,
 		{
 			method: "DELETE",
-			headers: buildHeaders(true),
 		},
 	);
 	return handleResponse<void>(res);
@@ -292,11 +358,13 @@ export async function apiCreateOperation(
 	operationPayload: CreateOperationPayload,
 ): Promise<IOperation> {
 	const projectId = operationPayload.projectId;
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}/operations`, {
-		method: "POST",
-		headers: buildHeaders(true),
-		body: JSON.stringify(operationPayload),
-	});
+	const res = await authFetch(
+		`${BASE_URL}/api/projects/${projectId}/operations`,
+		{
+			method: "POST",
+			body: JSON.stringify(operationPayload),
+		},
+	);
 
 	const data = await handleResponse<{ operation: IOperation }>(res);
 	return data.operation;
@@ -307,11 +375,10 @@ export async function apiUpdateOperation(
 	operationPayload: CreateOperationPayload,
 ): Promise<IOperation> {
 	const projectId = operationPayload.projectId;
-	const res = await fetch(
+	const res = await authFetch(
 		`${BASE_URL}/api/projects/${projectId}/operations/${operationId}`,
 		{
 			method: "PATCH",
-			headers: buildHeaders(true),
 			body: JSON.stringify(operationPayload),
 		},
 	);
@@ -327,9 +394,8 @@ export type GlobalBalance = {
 };
 
 export async function apiGetGlobalBalance(): Promise<GlobalBalance> {
-	const res = await fetch(`${BASE_URL}/api/balance`, {
+	const res = await authFetch(`${BASE_URL}/api/balance`, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	return handleResponse<GlobalBalance>(res);
 }
@@ -337,18 +403,16 @@ export async function apiGetGlobalBalance(): Promise<GlobalBalance> {
 // ── Alert endpoints ──────────────────────────────────────────────────────────
 
 export async function apiGetAlerts(): Promise<Alert[]> {
-	const res = await fetch(`${BASE_URL}/api/alertes`, {
+	const res = await authFetch(`${BASE_URL}/api/alertes`, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	const data = await handleResponse<{ alerts: Alert[] }>(res);
 	return data.alerts;
 }
 
 export async function apiGetProjectAlerts(projectId: number): Promise<Alert[]> {
-	const res = await fetch(`${BASE_URL}/api/projects/${projectId}/alertes`, {
+	const res = await authFetch(`${BASE_URL}/api/projects/${projectId}/alertes`, {
 		method: "GET",
-		headers: buildHeaders(true),
 	});
 	const data = await handleResponse<{ alerts: Alert[] }>(res);
 	return data.alerts;
@@ -358,9 +422,8 @@ export async function apiMarkAlertAsRead(
 	alertId: number,
 	payload: UpdateAlertPayload,
 ): Promise<Alert> {
-	const res = await fetch(`${BASE_URL}/api/alertes/${alertId}`, {
+	const res = await authFetch(`${BASE_URL}/api/alertes/${alertId}`, {
 		method: "PATCH",
-		headers: buildHeaders(true),
 		body: JSON.stringify(payload),
 	});
 	return handleResponse<Alert>(res);
