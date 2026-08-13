@@ -82,8 +82,7 @@ export function ProjectProvider({ children }: ProjectProviderProps) {
 	const getProjectById = useCallback(async (projectId: number) => {
 		setIsLoading(true);
 		try {
-			// authFetch gère l'en-tête Authorization (token mémoire) ET le rejeu
-			// transparent après refresh si l'access token vient d'expirer
+			// authFetch handles Authorization and the transparent retry after refresh
 			// TODO: replace with apiGetProjectById
 			const response = await authFetch(`${BASE_URL}/api/projects/${projectId}`);
 			if (!response.ok) {

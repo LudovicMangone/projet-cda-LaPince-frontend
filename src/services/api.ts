@@ -43,8 +43,7 @@ export type LoginPayload = {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-// L'access token est lu depuis le store EN MÉMOIRE (voir tokenStore.ts),
-// plus jamais depuis localStorage — un script injecté ne peut plus le voler.
+// Access token read from the in-memory store — never from localStorage
 function getToken(): string | null {
 	return getAccessToken();
 }
@@ -63,21 +62,17 @@ function buildHeaders(withAuth = false): HeadersInit {
 
 // ── Session refresh ──────────────────────────────────────────────────────────
 
-// Une seule promesse partagée pour tous les appels concurrents ("single-flight").
-// Sans elle : deux requêtes qui expirent en même temps déclencheraient DEUX
-// appels /refresh, et la rotation ferait échouer le second (chaque refresh
-// token n'est valable qu'une seule fois).
+// Single-flight: concurrent 401s share ONE refresh call — rotation makes each
+// refresh token single-use, so parallel refreshes would kill the session.
 let refreshPromise: Promise<string | null> | null = null;
 
-// Échange le cookie de session (HttpOnly, joint par credentials: "include")
-// contre un nouvel access token. Retourne null s'il n'y a pas de session
-// valide — ce n'est pas une erreur, juste "non connecté".
+// Exchanges the HttpOnly session cookie for a fresh access token.
+// Returns null when there is no valid session (not an error — just logged out).
 export async function apiRefresh(): Promise<string | null> {
 	if (!refreshPromise) {
 		refreshPromise = (async () => {
 			try {
-				// fetch nu, PAS authFetch : cette route s'authentifie par le cookie,
-				// et passer par authFetch créerait un cycle refresh -> 401 -> refresh
+				// Plain fetch: going through authFetch here would loop refresh -> 401 -> refresh
 				const res = await fetch(`${BASE_URL}/api/auth/refresh`, {
 					method: "POST",
 					credentials: "include",
@@ -92,7 +87,6 @@ export async function apiRefresh(): Promise<string | null> {
 			} catch {
 				return null;
 			} finally {
-				// Libère le slot pour le PROCHAIN cycle d'expiration (dans ~15 min)
 				refreshPromise = null;
 			}
 		})();
@@ -100,10 +94,8 @@ export async function apiRefresh(): Promise<string | null> {
 	return refreshPromise;
 }
 
-// Wrapper des appels authentifiés : si la réponse est 401 (access token expiré
-// — il ne vit que 15 minutes), on tente UN refresh puis on rejoue la requête
-// UNE seule fois. L'utilisateur ne voit rien : pas de déconnexion, pas d'écran
-// de login, la requête aboutit simplement quelques millisecondes plus tard.
+// Wrapper for authenticated calls: on 401 (expired access token), try ONE
+// refresh then replay the request once — invisible to the user.
 export async function authFetch(
 	input: string,
 	init: RequestInit = {},
@@ -115,12 +107,10 @@ export async function authFetch(
 
 	const newToken = await apiRefresh();
 	if (!newToken) {
-		// Pas de session à rafraîchir : on laisse le 401 original suivre son
-		// cours (handleResponse déclenchera la déconnexion propre)
+		// No session to refresh: let the original 401 trigger the clean logout
 		return res;
 	}
 
-	// buildHeaders relit le store : il contient maintenant le token frais
 	return fetch(input, { ...init, headers: buildHeaders(true) });
 }
 
@@ -201,8 +191,7 @@ export async function apiRegister(
 	const res = await fetch(`${BASE_URL}/api/auth/register`, {
 		method: "POST",
 		headers: buildHeaders(),
-		// credentials: "include" — sans lui, le navigateur IGNORERAIT le
-		// Set-Cookie de session renvoyé par l'API (domaine différent du front)
+		// Without credentials the browser would ignore the cross-site Set-Cookie
 		credentials: "include",
 		body: JSON.stringify(payload),
 	});
@@ -213,16 +202,15 @@ export async function apiLogin(payload: LoginPayload): Promise<LoginResponse> {
 	const res = await fetch(`${BASE_URL}/api/auth/login`, {
 		method: "POST",
 		headers: buildHeaders(),
-		credentials: "include", // accepte le cookie de session posé par l'API
+		credentials: "include", // accept the session cookie set by the API
 		body: JSON.stringify(payload),
 	});
 	return handleResponse(res, true);
 }
 
 export async function apiLogout(): Promise<void> {
-	// credentials: "include" est ESSENTIEL ici : c'est le cookie qui identifie
-	// la session à révoquer en base. Pas de header Authorization nécessaire —
-	// la route ne le lit pas (et l'access token est peut-être déjà expiré).
+	// The cookie identifies the session to revoke — no Authorization needed
+	// (the access token may already be expired anyway)
 	const res = await fetch(`${BASE_URL}/api/auth/logout`, {
 		credentials: "include",
 		method: "POST",
@@ -317,7 +305,7 @@ export async function apiGetBalance(
 // ── Category endpoints ───────────────────────────────────────────────────────────
 
 export async function apiGetCategories(): Promise<ICategories[]> {
-	// Route publique : fetch simple, pas besoin du wrapper authentifié
+	// Public route: plain fetch, no need for the authenticated wrapper
 	const res = await fetch(`${BASE_URL}/api/categories`, {
 		method: "GET",
 		headers: buildHeaders(false),
