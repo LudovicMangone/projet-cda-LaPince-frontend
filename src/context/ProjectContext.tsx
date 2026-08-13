@@ -5,6 +5,7 @@ import {
 	apiGetBudgets,
 	apiUpdateParticipantsProject,
 	apiUpdateProject,
+	authFetch,
 } from "@/services/api";
 import type { BudgetSummary } from "@/types/budget";
 import type IProject from "@/types/project";
@@ -79,13 +80,11 @@ export function ProjectProvider({ children }: ProjectProviderProps) {
 	}, []);
 
 	const getProjectById = useCallback(async (projectId: number) => {
-		const token = localStorage.getItem("token");
 		setIsLoading(true);
 		try {
+			// authFetch handles Authorization and the transparent retry after refresh
 			// TODO: replace with apiGetProjectById
-			const response = await fetch(`${BASE_URL}/api/projects/${projectId}`, {
-				headers: { Authorization: `Bearer ${token}` },
-			});
+			const response = await authFetch(`${BASE_URL}/api/projects/${projectId}`);
 			if (!response.ok) {
 				setErrorCode(response.status);
 				return;
