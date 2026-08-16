@@ -1,7 +1,7 @@
 # La Pince — Front-end
 
 > Application web de gestion financière personnelle et collaborative.
-> Ce repository contient l'interface utilisateur du projet — React 19, TypeScript 5, Vite 8, Tailwind CSS 4.
+> Ce repository contient l'interface utilisateur du projet — React 19, TypeScript 5, Vite 7, Tailwind CSS 4.
 
 ---
 
@@ -53,7 +53,9 @@
 - Calculer automatiquement les remboursements entre participants
 
 Ce repository contient exclusivement la **couche front-end** : interface utilisateur, navigation, appels API.
-Le repository back-end est disponible ici : [`la-pince.backend`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend)
+Le repository back-end est disponible ici : [`la-pince.backend`](https://github.com/LudovicMangone/projet-cda-LaPince-backend)
+
+> 🔄 **Évolution post-projet (août 2026)** — sur ce fork, l'access token (15 minutes) vit uniquement en mémoire et la session est portée par un refresh token en cookie HttpOnly, avec renouvellement transparent sur 401. Plus aucun token dans le localStorage.
 
 ---
 
@@ -81,7 +83,7 @@ src/
 └── types/         → types TypeScript partagés
 ```
 
-> 📄 Détail complet des choix d'architecture dans le dossier du back : [`docs/architecture.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/choix.architecture.md)
+> 📄 Détail complet des choix d'architecture dans le dossier du back : [`docs/architecture.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/choix.architecture.md)
 
 ---
 
@@ -91,7 +93,7 @@ src/
 | ------------ | ------- | ------------------------------------------------- |
 | React        | 19      | Librairie UI principale — composants, hooks, état |
 | TypeScript   | 5       | Typage statique — fiabilité et maintenabilité     |
-| Vite         | 8       | Bundler — démarrage rapide, HMR performant        |
+| Vite         | 7       | Bundler — démarrage rapide, HMR performant        |
 | Tailwind CSS | 4       | Styling utilitaire — rendu professionnel rapide   |
 | React Router | 7       | Navigation entre les pages (SPA)                  |
 | shadcn/ui    | latest  | Composants UI accessibles basés sur Base UI       |
@@ -100,7 +102,7 @@ src/
 | Husky        | -       | Hooks Git pre-commit                              |
 | Vitest       | 4       | Tests unitaires et d'intégration                  |
 
-> 📄 Justification complète des choix techniques dans le dossier du back : [`docs/specifications-techniques.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/listes.technos.utilisees.md)
+> 📄 Justification complète des choix techniques dans le dossier du back : [`docs/specifications-techniques.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/listes.technos.utilisees.md)
 
 ---
 
@@ -110,7 +112,7 @@ Avant de démarrer, assurez-vous d'avoir installé :
 
 - [Node.js 24 LTS](https://nodejs.org/)
 - [npm](https://www.npmjs.com/)
-- Le **back-end** doit être lancé et accessible — voir [`la-pince.server`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend)
+- Le **back-end** doit être lancé et accessible — voir [`la-pince.server`](https://github.com/LudovicMangone/projet-cda-LaPince-backend)
 
 > Pas de Docker côté front-end — le HTML et le CSS sont bien supportés sans conteneurisation dans le cadre du projet.
 
@@ -121,7 +123,7 @@ Avant de démarrer, assurez-vous d'avoir installé :
 ### 1. Cloner le repository
 
 ```bash
-git clone https://github.com/O-clock-Helsinki/projet-cda-LaPince-frontend.git
+git clone https://github.com/LudovicMangone/projet-cda-LaPince-frontend.git
 cd projet-cda-LaPince-frontend
 ```
 
@@ -164,8 +166,8 @@ Copiez `.env.example` en `.env` et renseigne les valeurs.
 
 | Variable | Description | Exemple |
 |---|---|---|
-| `VITE_API_URL` | URL de base de l'API back-end | `http://localhost:3000/api` |
-| `VITE_NODE_ENV` | Environnement | `development` |
+| `VITE_API_URL` | URL de base de l'API back-end — **sans** le suffixe `/api` (ajouté par le client) | `http://localhost:3000` |
+| `VITE_WEB3FORMS_KEY` | Clé d'accès Web3Forms du formulaire de contact | voir `.env.example` (placeholder) |
 
 ---
 
@@ -180,8 +182,6 @@ Copiez `.env.example` en `.env` et renseigne les valeurs.
 | `npm run lint:fix` | Corrige les erreurs de lint automatiquement |
 | `npm run format` | Formate le code avec Biome |
 | `npm run check` | Lint + format en une commande |
-| `npm run test:unit` | Lance les tests unitaires |
-| `npm run test:integration` | Lance les tests d'intégration |
 
 ---
 
@@ -216,7 +216,7 @@ projet-cda-LaPince-frontend/
 └── vite.config.ts
 ```
 
-> 📄 Schéma visuel de l'arborescence dans le repo du back : [`docs/arborescence.png`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/conception/arborescence_front_end.PNG)
+> 📄 Schéma visuel de l'arborescence dans le repo du back : [`docs/arborescence.png`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/conception/arborescence_front_end.PNG)
 
 ---
 
@@ -226,37 +226,24 @@ L'application est une SPA — la navigation est gérée par **React Router 7**.
 
 | Route | Page | Accès |
 |---|---|---|
-| `/` | Redirection vers `/dashboard` ou `/login` | Public |
+| `/` | Page d'accueil (landing) | Public |
 | `/login` | Connexion | Public |
 | `/register` | Inscription | Public |
-| `/projects` | Vue d'ensemble, lite des projets et KPIs | Authentifié |
-| `/projects/:id` | Détail d'un projet | Authentifié |
-| `/projects/:id/operations` | Opérations du projet | Authentifié |
-| `/projects/:id/budgets` | Budgets du projet | Authentifié |
-| `/projects/:id/reimbursements` | Remboursements suggérés | Authentifié |
-| `/alerts` | Alertes de l'utilisateur | Authentifié |
-| `/profile` | Profil et paramètres | Authentifié |
+| `/projects` | Dashboard : liste des projets, KPIs et solde global | Authentifié |
+| `/project/:id` | Détail d'un projet — onglets Vue d'ensemble, Détails, Opérations, Alertes | Authentifié |
+| `/contact` | Formulaire de contact | Public |
+| `/privacy-policy` | Politique de confidentialité | Public |
+| `/forbidden`, `*` (404), erreur serveur | Pages 403 / 404 / 500 | Public |
 
-> Les routes authentifiées redirigent vers `/login` si aucun token JWT valide n'est présent.
+> Les routes authentifiées sont protégées par un guard qui redirige vers `/login` en l'absence de session valide.
 
 ---
 
 ## Tests
 
-```bash
-# Tests unitaires
-npm run test:unit
+Le front-end ne comporte **pas de tests automatisés** à ce jour — c'est une limite assumée et documentée du projet. La qualité est assurée par TypeScript (typage strict), Biome (lint + format, en pre-commit via Husky) et la CI GitHub Actions.
 
-# Tests d'intégration
-npm run test:integration
-```
-
-Les tests utilisent **Vitest 4**.
-
-Les tests couvrent notamment :
-- Les composants critiques (formulaires, dashboard, alertes)
-- Les hooks personnalisés (useAuth, useProject...)
-- La logique de calcul des balances côté front
+Premier axe d'amélioration identifié : mettre en place **Testing Library** sur les composants critiques (formulaires, répartition des dépenses, alertes).
 
 ---
 
@@ -323,11 +310,11 @@ Tous les élements sont dans le repo du back :
 
 | Document | Description | Lien |
 |---|---|---|
-| Architecture & choix techniques | Justification des technologies et de l'architecture | [`docs/architecture.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/choix.architecture.md) |
-| Spécifications techniques | Stack complète avec versions et justifications | [`docs/specifications-techniques.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/listes.technos.utilisees.md) |
-| Charte graphique & maquettes | Éléments visuels du projet | [`docs/design/`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/tree/main/docs/s0.conception/elements.graphiques) |
-| Dictionnaire de données | Description de chaque champ de chaque table | [`docs/dictionnaire-de-donnees.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/conception/dictionnaire.donnes.md) |
-| Algorithme de répartition | Logique de calcul des balances et remboursements | [`docs/algorithme-repartition.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/blob/main/docs/s0.conception/conception/algorithme.glouton/algorithme.repartition.depenses.md) |
+| Architecture & choix techniques | Justification des technologies et de l'architecture | [`docs/architecture.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/choix.architecture.md) |
+| Spécifications techniques | Stack complète avec versions et justifications | [`docs/specifications-techniques.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/cahier.des.charges/listes.technos.utilisees.md) |
+| Charte graphique & maquettes | Éléments visuels du projet | [`docs/design/`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/tree/main/docs/s0.conception/elements.graphiques) |
+| Dictionnaire de données | Description de chaque champ de chaque table | [`docs/dictionnaire-de-donnees.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/conception/dictionnaire.donnes.md) |
+| Algorithme de répartition | Logique de calcul des balances et remboursements | [`docs/algorithme-repartition.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/blob/main/docs/s0.conception/conception/algorithme.glouton/algorithme.repartition.depenses.md) |
 
 ---
 
@@ -336,17 +323,17 @@ Tous les élements sont dans le repo du back :
 Le projet applique des principes de base de conformité RGPD et de sécurité des données :
 
 - Minimisation des données collectées
-- Authentification JWT — token stocké de manière sécurisée
-- Aucune donnée sensible stockée dans le `localStorage`
+- Authentification par access token court conservé en mémoire + refresh token en cookie HttpOnly (évolution post-projet sur ce fork)
+- Aucun token ni donnée sensible dans le `localStorage`
 - Validation des données côté client avant envoi
 - Accès aux ressources limité à l'utilisateur authentifié
 
 > Voir le dossier du back `docs/rgpd/` pour plus de détails :
 
-- [`politique-confidentialite.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgdp/politique.confidentialite.md)
-- [`gestion-des-donnees.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgdp/gestion.des.donnes.md)
-- [`securite.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgdp/securite.md)
-- [`duree-conservation.md`](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgdp/duree.conservation.md)
+- [`politique-confidentialite.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgpd/politique.confidentialite.md)
+- [`gestion-des-donnees.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgpd/gestion.des.donnes.md)
+- [`securite.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgpd/securite.md)
+- [`duree-conservation.md`](https://github.com/LudovicMangone/projet-cda-LaPince-backend/tree/main/docs/s1.mise.en.place/rgpd/duree.conservation.md)
 
 ---
 
@@ -355,7 +342,7 @@ Le projet applique des principes de base de conformité RGPD et de sécurité de
 # La Pince — Front-end *(English version)*
 
 > UI for a personal and collaborative expense management application.
-> Built with React 19, TypeScript 5, Vite 8, Tailwind CSS 4.
+> Built with React 19, TypeScript 5, Vite 7, Tailwind CSS 4.
 
 ---
 
@@ -368,7 +355,7 @@ This frontend provides the user interface for:
 - Budget tracking and alerts
 - Viewing automatic reimbursement suggestions
 
-[Backend repo](https://github.com/O-clock-Helsinki/projet-cda-LaPince-backend)
+[Backend repo](https://github.com/LudovicMangone/projet-cda-LaPince-backend)
 
 ---
 
@@ -398,7 +385,7 @@ src/
 
 - React 19
 - TypeScript 5
-- Vite 8
+- Vite 7
 - Tailwind CSS 4
 - React Router 7
 - shadcn/ui (Base UI)
@@ -412,7 +399,7 @@ src/
 ## Setup
 
 ```bash
-git clone https://github.com/O-clock-Helsinki/projet-cda-LaPince-frontend.git
+git clone https://github.com/LudovicMangone/projet-cda-LaPince-frontend.git
 cd projet-cda-LaPince-frontend
 npm install
 cp .env.example .env
@@ -446,7 +433,6 @@ http://localhost:5173
 | `npm run build` | Build for production |
 | `npm run preview` | Preview production build |
 | `npm run lint / format / check` | Code quality |
-| `npm run test:unit / integration` | Tests |
 
 ---
 
@@ -454,19 +440,19 @@ http://localhost:5173
 
 | Route | Page | Access |
 |---|---|---|
+| `/` | Landing page | Public |
 | `/login` | Login | Public |
 | `/register` | Register | Public |
-| `/projects` | Overview, KPIs & Project list | Auth required |
-| `/projects/:id` | Project detail | Auth required |
-| `/alerts` | User alerts | Auth required |
-| `/profile` | Profile settings | Auth required |
+| `/projects` | Dashboard: project list & KPIs | Auth required |
+| `/project/:id` | Project detail (overview, details, operations, alerts tabs) | Auth required |
+| `/contact`, `/privacy-policy` | Contact & legal | Public |
+| `/forbidden`, 404, 500 | Error pages | Public |
 
 ---
 
 ## Tests
 
-- Unit tests: components, hooks, business logic
-- Integration tests: user flows
+No automated frontend tests yet — a documented limitation of the project. Quality is enforced through TypeScript, Biome (lint + format, pre-commit) and the GitHub Actions CI. Adding Testing Library on critical components is the first identified improvement.
 
 ---
 
